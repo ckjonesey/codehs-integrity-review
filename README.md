@@ -100,3 +100,7 @@ in `content.js`.
 - `report.js` – workbook sheets
 - `xlsx.js` – Excel file writer (no outside libraries)
 - `panel.css` – panel styling
+
+## License
+
+MIT. See `LICENSE`.
