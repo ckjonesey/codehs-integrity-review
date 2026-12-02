@@ -1,0 +1,6 @@
+.DS_Store
+# Never commit review output: it contains student names.
+*.xlsx
+*.xls
+*.csv
+*.zip
