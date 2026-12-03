@@ -4,7 +4,8 @@
   if (window.__integrityReviewLoaded) return;
   window.__integrityReviewLoaded = true;
 
-  const PAGE_RE = /\/apps?\/code_timeline\/section\/(\d+)\/assignment\/(\d+)/;
+  // Code Timeline and Code History pages use the same section/assignment IDs.
+  const PAGE_RE = /\/apps?\/code_(?:timeline|history)\/section\/(\d+)\/assignment\/(\d+)/;
   const BATCH = 6;          // students per snapshot request (same as the CodeHS page)
   const PAUSE_MS = 250;     // pause between requests, to be gentle on CodeHS
 
@@ -26,7 +27,7 @@
     // Menu option values are page URLs like /app/code_timeline/section/1/assignment/2.
     const menu = doc.getElementById('filter-assignment');
     const opts = menu ? [...menu.options] : [...doc.querySelectorAll('option')];
-    const opt = opts.find((o) => o.value === String(itemId) || o.value.endsWith(`/assignment/${itemId}`)) ||
+    const opt = opts.find((o) => o.value === String(itemId) || new RegExp(`/assignment/${itemId}(?:/|\\?|$)`).test(o.value)) ||
       (menu && [...menu.options].find((o) => o.hasAttribute('selected')));
     if (opt) assignment = opt.textContent.trim();
     return { section: title || 'Section', assignment: assignment || `Assignment ${itemId}` };
@@ -279,11 +280,12 @@
     if (!cur) {
       const hasMenu = docsToSearch().some((d) => d.getElementById('filter-assignment'));
       box.innerHTML = '<div class="label">This page</div><p class="hint">No assignment picked yet. Open Academic Integrity → <b>Code Timeline</b>, then choose a section and an assignment with the CodeHS menus. The <b>Add this page</b> button appears here once both are chosen.</p>' +
-        `<p class="hint diag">Panel sees: ${esc(seen.join(' | '))} · assignment menu ${hasMenu ? 'found' : 'not found'}</p>` +
-        '<div class="row"><input class="paste" placeholder="Or paste a Code Timeline link here" /><button class="usePaste">Add link</button></div>';
+        '<details class="more"><summary>Add by link instead</summary>' +
+        '<div class="row"><input class="paste" placeholder="Paste a Code Timeline or Code History link" /><button class="usePaste">Add link</button></div>' +
+        `<p class="hint diag">Panel sees: ${esc(seen.join(' | '))} · assignment menu ${hasMenu ? 'found' : 'not found'}</p></details>`;
       box.querySelector('.usePaste').onclick = async () => {
         const ids = idsFromUrl(box.querySelector('.paste').value || '');
-        if (!ids) { setStatus('That link has no section and assignment in it. It should look like …/code_timeline/section/123/assignment/456', true); return; }
+        if (!ids) { setStatus('That link has no section and assignment in it. It should contain …/section/123/assignment/456', true); return; }
         await addToQueue(Object.assign(ids, { section: `Section ${ids.sectionId}`, assignment: `Assignment ${ids.itemId}` }));
       };
       return;
