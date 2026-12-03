@@ -4,7 +4,7 @@
   if (window.__integrityReviewLoaded) return;
   window.__integrityReviewLoaded = true;
 
-  const PAGE_RE = /\/app\/code_timeline\/section\/(\d+)\/assignment\/(\d+)/;
+  const PAGE_RE = /\/apps?\/code_timeline\/section\/(\d+)\/assignment\/(\d+)/;
   const BATCH = 6;          // students per snapshot request (same as the CodeHS page)
   const PAUSE_MS = 250;     // pause between requests, to be gentle on CodeHS
 
@@ -191,18 +191,49 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   function setStatus(msg, isError) { const s = $('.status'); s.textContent = msg || ''; s.className = 'status' + (isError ? ' error' : ''); }
 
-  function currentPage() {
-    // Prefer the URL; fall back to the CodeHS Section/Assignment menus, whose
-    // option values are timeline URLs (the URL doesn't always carry both IDs).
-    let ids = idsFromUrl(location.pathname);
-    if (!ids) {
-      const menu = document.getElementById('filter-assignment');
-      const opt = menu && menu.selectedIndex >= 0 ? menu.options[menu.selectedIndex] : null;
-      if (opt) ids = idsFromUrl(opt.value);
+  // Every place the open section/assignment might show up. CodeHS doesn't always
+  // put both IDs in the address, and some views hold the timeline in a frame.
+  function docsToSearch() {
+    const docs = [document];
+    for (const f of document.querySelectorAll('iframe')) {
+      try { if (f.contentDocument) docs.push(f.contentDocument); } catch (e) { /* other site */ }
     }
-    if (!ids) return null;
-    return Object.assign(ids, labelsFromDoc(document, ids.itemId));
+    return docs;
   }
+
+  function findPage() {
+    const seen = [];
+    for (const doc of docsToSearch()) {
+      const loc = doc.location || location;
+      const addr = (loc.pathname || '') + (loc.search || '') + (loc.hash || '');
+      seen.push(addr);
+      let ids = idsFromUrl(addr);
+      if (!ids) {
+        // Assignment menu: option values are timeline URLs.
+        const menus = [doc.getElementById('filter-assignment'), ...doc.querySelectorAll('select')].filter(Boolean);
+        for (const m of menus) {
+          const opt = m.selectedIndex >= 0 ? m.options[m.selectedIndex] : null;
+          ids = idsFromUrl(m.value || '') || (opt && idsFromUrl(opt.value || ''));
+          if (ids) break;
+        }
+      }
+      if (!ids) {
+        // Links on the page that point at this assignment's timeline or history.
+        const a = doc.querySelector('a[href*="/code_timeline/section/"][href*="/assignment/"][aria-current], link[rel="canonical"][href*="/assignment/"]');
+        if (a) ids = idsFromUrl(a.getAttribute('href'));
+      }
+      if (ids) {
+        const labels = labelsFromDoc(doc, ids.itemId);
+        const secMenu = doc.getElementById('filter-section');
+        const secOpt = secMenu && secMenu.selectedIndex >= 0 ? secMenu.options[secMenu.selectedIndex] : null;
+        if (secOpt && secOpt.textContent.trim()) labels.section = secOpt.textContent.trim();
+        return { page: Object.assign(ids, labels), seen };
+      }
+    }
+    return { page: null, seen };
+  }
+
+  function currentPage() { return findPage().page; }
 
   // After the extension is reloaded, the copy already running in an open tab
   // loses access to storage until the tab is refreshed.
@@ -224,31 +255,41 @@
     $('.run').disabled = !q.length;
   }
 
+  async function addToQueue(cur) {
+    if (!contextAlive()) { setStatus(STALE_MSG, true); return; }
+    try {
+      const q = await store.get('queue', []);
+      if (q.some((p) => p.sectionId === cur.sectionId && p.itemId === cur.itemId)) {
+        setStatus(`Already in the list: ${cur.section} — ${cur.assignment}`);
+        return;
+      }
+      q.push(cur);
+      await store.set('queue', q);
+      await renderQueue();
+      setStatus(`Added: ${cur.section} — ${cur.assignment} (${q.length} in the list)`);
+    } catch (err) {
+      console.error('[IntegrityReview]', err);
+      setStatus(/context invalidated/i.test(err.message) ? STALE_MSG : `Couldn't add this page: ${err.message}`, true);
+    }
+  }
+
   function renderCurrent() {
-    const cur = currentPage();
+    const { page: cur, seen } = findPage();
     const box = $('.current');
     if (!cur) {
-      box.innerHTML = '<div class="label">This page</div><p class="hint">No assignment picked yet. Open Academic Integrity → <b>Code Timeline</b>, then choose a section and an assignment with the CodeHS menus. The <b>Add this page</b> button appears here once both are chosen.</p>';
+      const hasMenu = docsToSearch().some((d) => d.getElementById('filter-assignment'));
+      box.innerHTML = '<div class="label">This page</div><p class="hint">No assignment picked yet. Open Academic Integrity → <b>Code Timeline</b>, then choose a section and an assignment with the CodeHS menus. The <b>Add this page</b> button appears here once both are chosen.</p>' +
+        `<p class="hint diag">Panel sees: ${esc(seen.join(' | '))} · assignment menu ${hasMenu ? 'found' : 'not found'}</p>` +
+        '<div class="row"><input class="paste" placeholder="Or paste a Code Timeline link here" /><button class="usePaste">Add link</button></div>';
+      box.querySelector('.usePaste').onclick = async () => {
+        const ids = idsFromUrl(box.querySelector('.paste').value || '');
+        if (!ids) { setStatus('That link has no section and assignment in it. It should look like …/code_timeline/section/123/assignment/456', true); return; }
+        await addToQueue(Object.assign(ids, { section: `Section ${ids.sectionId}`, assignment: `Assignment ${ids.itemId}` }));
+      };
       return;
     }
     box.innerHTML = `<div class="label">This page</div><div class="cur">${esc(cur.section)} — ${esc(cur.assignment)}</div><button class="add">Add this page</button>`;
-    box.querySelector('.add').onclick = async () => {
-      if (!contextAlive()) { setStatus(STALE_MSG, true); return; }
-      try {
-        const q = await store.get('queue', []);
-        if (q.some((p) => p.sectionId === cur.sectionId && p.itemId === cur.itemId)) {
-          setStatus(`Already in the list: ${cur.section} — ${cur.assignment}`);
-          return;
-        }
-        q.push(cur);
-        await store.set('queue', q);
-        await renderQueue();
-        setStatus(`Added: ${cur.section} — ${cur.assignment} (${q.length} in the list)`);
-      } catch (err) {
-        console.error('[IntegrityReview]', err);
-        setStatus(/context invalidated/i.test(err.message) ? STALE_MSG : `Couldn't add this page: ${err.message}`, true);
-      }
-    };
+    box.querySelector('.add').onclick = () => addToQueue(cur);
   }
 
   function renderResults() {
@@ -336,8 +377,8 @@
   setInterval(() => {
     const onAI = /\/apps?\/(code_timeline|academic_integrity|code_history)/.test(location.pathname);
     host.style.display = onAI ? '' : 'none';
-    const menu = document.getElementById('filter-assignment');
-    const key = location.pathname + '|' + (menu ? menu.value : '');
+    const found = findPage();
+    const key = location.href + '|' + (found.page ? found.page.sectionId + '/' + found.page.itemId : '') + '|' + found.seen.join();
     if (key !== lastPath) { lastPath = key; if (!panel.hidden) renderCurrent(); }
   }, 800);
 })();

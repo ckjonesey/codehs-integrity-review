@@ -43,3 +43,5 @@ td a:hover { text-decoration: underline; }
 .foot { color: #6b7280; font-size: 12px; margin-top: 10px; }
 .more { margin-top: 8px; color: #4b5563; }
 .more summary { cursor: pointer; font-size: 12px; }
+.diag { font-size: 11px; color: #9ca3af; word-break: break-all; }
+.paste { flex: 1; min-width: 200px; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #c5cad3; border-radius: 6px; }

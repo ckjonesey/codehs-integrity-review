@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CodeHS Integrity Review",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Analyzes CodeHS Code Timeline snapshots for academic-integrity indicators and exports an Excel review.",
   "permissions": ["storage"],
   "content_scripts": [
